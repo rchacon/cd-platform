@@ -8,12 +8,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from cd.api import db, jsonapi
+from cd.api import db, jsonapi, trailing_slash
 from cd.api.openapi import build_openapi
 from cd.api.problem import problem_response
 from cd.api.routes import bills, members, version
 from cd.api.routes.version import read_version
-from cd.api.trailing_slash import StripTrailingSlash
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -117,7 +116,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 # /members/ answers like /members instead of 307-redirecting to cd-server's
 # own host (see trailing_slash.py).
-app.add_middleware(StripTrailingSlash)
+trailing_slash.install(app)
 
 app.include_router(version.router)
 app.include_router(members.jsonapi_router)

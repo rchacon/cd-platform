@@ -9,28 +9,53 @@ doesn't trust forwarded headers), so the redirect sent keyed callers of
 X-Origin-Verify header API Gateway adds. Rewriting the path in-process
 answers the request directly instead, with no redirect to get wrong.
 
+The rewrite only happens when the path as sent matches no route, the same
+condition Starlette's redirect fires on, so a route registered with a
+trailing slash still matches exactly. `install()` also turns that redirect
+off: with both on, a request this middleware stripped and that still missed
+would be 307'd back to the slash path and stripped again, forever.
+
 The mount root (`/v1/`) is left alone: it has no slashless route to map to
 (see cd-infra's root integration).
 """
 
 from __future__ import annotations
 
+from fastapi import FastAPI
 from starlette._utils import get_route_path
+from starlette.routing import Match, Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 
 class StripTrailingSlash:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, router: Router) -> None:
         self.app = app
+        self.router = router
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in ("http", "websocket"):
             # get_route_path strips the /v1 mount prefix (root_path), the
             # same path Starlette's router matches against.
             route_path = get_route_path(scope)
-            if route_path.endswith("/") and route_path.rstrip("/"):
+            if (
+                route_path.endswith("/")
+                and route_path.rstrip("/")
+                and not self._matches(scope)
+            ):
                 scope = dict(scope)
                 scope["path"] = scope["path"].rstrip("/")
                 if "raw_path" in scope and scope["raw_path"] is not None:
                     scope["raw_path"] = scope["raw_path"].rstrip(b"/")
         await self.app(scope, receive, send)
+
+    def _matches(self, scope: Scope) -> bool:
+        # PARTIAL (path matches, method doesn't) counts: that request is
+        # owed its 405, not a rewrite onto some other route.
+        return any(
+            route.matches(scope)[0] != Match.NONE for route in self.router.routes
+        )
+
+
+def install(app: FastAPI) -> None:
+    app.router.redirect_slashes = False
+    app.add_middleware(StripTrailingSlash, router=app.router)

@@ -42,3 +42,51 @@ def test_mount_root_is_left_alone():
 def test_unknown_path_with_trailing_slash_is_still_a_404():
     response = _mounted().get("/v1/nope/")
     assert response.status_code == 404
+
+
+def _app_with_slash_route() -> FastAPI:
+    from cd.api import trailing_slash
+
+    demo = FastAPI()
+
+    @demo.get("/slashed/")
+    def slashed() -> dict:
+        return {"route": "slashed"}
+
+    @demo.get("/plain")
+    def plain() -> dict:
+        return {"route": "plain"}
+
+    trailing_slash.install(demo)
+    return demo
+
+
+def test_a_route_registered_with_a_trailing_slash_matches_exactly():
+    # Stripping before routing would turn /slashed/ into /slashed, miss, and
+    # (with Starlette's redirect_slashes on) 307 back to /slashed/ forever.
+    response = TestClient(_app_with_slash_route(), follow_redirects=False).get(
+        "/slashed/"
+    )
+    assert response.status_code == 200
+    assert response.json() == {"route": "slashed"}
+
+
+def test_a_slashless_miss_is_a_404_not_a_redirect():
+    # redirect_slashes is off, so /slashed is never 307'd to /slashed/ (a
+    # redirect built from cd-server's own Host, same problem as the strip).
+    response = TestClient(_app_with_slash_route(), follow_redirects=False).get(
+        "/slashed"
+    )
+    assert response.status_code == 404
+
+
+def test_a_slash_miss_is_served_by_the_slashless_route():
+    response = TestClient(_app_with_slash_route(), follow_redirects=False).get(
+        "/plain/"
+    )
+    assert response.status_code == 200
+    assert response.json() == {"route": "plain"}
+
+
+def test_cd_api_never_redirects_slashes():
+    assert app.router.redirect_slashes is False
