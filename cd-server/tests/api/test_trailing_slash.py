@@ -103,3 +103,19 @@ def test_a_real_slash_after_an_encoded_one_is_not_stripped():
     # path ends "//" but raw_path only "%2F/": one real slash, two decoded.
     response = _mounted().get("/v1/version%2F/")
     assert response.status_code == 404
+
+
+def test_error_logs_keep_the_path_the_caller_sent(monkeypatch, caplog):
+    # The rewrite mustn't hide which callers use the trailing slash.
+    def _boom(*args, **kwargs):
+        raise RuntimeError("db exploded")
+
+    monkeypatch.setattr("cd.api.routes.members.fetch_members", _boom)
+    outer = FastAPI()
+    outer.mount("/v1", app)
+    client = TestClient(outer, raise_server_exceptions=False)
+    with caplog.at_level("ERROR"):
+        response = client.get("/v1/members/", params={"filter[state]": "ZZ"})
+
+    assert response.status_code == 500
+    assert "Unhandled exception for GET /v1/members/" in caplog.text

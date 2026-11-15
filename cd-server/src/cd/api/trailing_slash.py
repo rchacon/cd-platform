@@ -24,7 +24,17 @@ from __future__ import annotations
 from fastapi import FastAPI
 from starlette._utils import get_route_path
 from starlette.routing import Match, Router
+from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
+
+# Where the path as the caller sent it is kept after a rewrite, so error
+# logs can still tell which callers use the trailing slash.
+ORIGINAL_PATH_KEY = "cd.api.original_path"
+
+
+def logged_path(request: Request) -> str:
+    """The request's path as the caller sent it, for logs."""
+    return request.scope.get(ORIGINAL_PATH_KEY) or request.url.path
 
 
 class StripTrailingSlash:
@@ -44,6 +54,7 @@ class StripTrailingSlash:
                 and not self._matches(scope)
             ):
                 scope = dict(scope)
+                scope[ORIGINAL_PATH_KEY] = scope["path"]
                 scope["path"] = scope["path"].rstrip("/")
                 if scope.get("raw_path") is not None:
                     scope["raw_path"] = scope["raw_path"].rstrip(b"/")

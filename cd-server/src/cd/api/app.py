@@ -110,7 +110,11 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     # The client only ever sees the generic detail below -- this is the
     # only place a DB failure, timeout, etc. leaves a trace at all
     # (CloudWatch in production, stderr locally), since nothing upstream logs.
-    logger.exception("Unhandled exception for %s %s", request.method, request.url.path)
+    logger.exception(
+        "Unhandled exception for %s %s",
+        request.method,
+        trailing_slash.logged_path(request),
+    )
     return problem_response(status=500, detail="An unexpected error occurred.")
 
 
