@@ -430,6 +430,12 @@ the review thread traceable to the exact change that resolved it, one
 click away, rather than a generic "addressed" reply pointing at the whole
 PR.
 
+Do not mark review comment threads as resolved on GitHub, even after
+replying with the fix -- the repo owner does a final pass over open
+threads themselves and resolves them then. (`main` requires every thread
+to be resolved before a merge, so an open thread blocking the merge is
+expected until that pass happens.)
+
 When *submitting* a code review on a PR, post each finding as its own
 separate inline review comment (anchored to the specific file/line via
 `gh api repos/{owner}/{repo}/pulls/{number}/comments`, not a single bundled
