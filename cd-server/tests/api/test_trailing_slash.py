@@ -90,3 +90,16 @@ def test_a_slash_miss_is_served_by_the_slashless_route():
 
 def test_cd_api_never_redirects_slashes():
     assert app.router.redirect_slashes is False
+
+
+def test_an_encoded_trailing_slash_is_not_stripped():
+    # %2F decodes to "/" in scope["path"] but not in raw_path; stripping
+    # would leave the two naming different paths, so it stays a 404.
+    response = _mounted().get("/v1/version%2F")
+    assert response.status_code == 404
+
+
+def test_a_real_slash_after_an_encoded_one_is_not_stripped():
+    # path ends "//" but raw_path only "%2F/": one real slash, two decoded.
+    response = _mounted().get("/v1/version%2F/")
+    assert response.status_code == 404

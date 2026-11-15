@@ -40,13 +40,27 @@ class StripTrailingSlash:
             if (
                 route_path.endswith("/")
                 and route_path.rstrip("/")
+                and self._slashes_are_literal(scope)
                 and not self._matches(scope)
             ):
                 scope = dict(scope)
                 scope["path"] = scope["path"].rstrip("/")
-                if "raw_path" in scope and scope["raw_path"] is not None:
+                if scope.get("raw_path") is not None:
                     scope["raw_path"] = scope["raw_path"].rstrip(b"/")
         await self.app(scope, receive, send)
+
+    @staticmethod
+    def _slashes_are_literal(scope: Scope) -> bool:
+        # path is percent-decoded, raw_path isn't: a trailing %2F decodes to
+        # "/" in path but stays "%2F" in raw_path, so stripping both would
+        # leave them naming different paths. Only rewrite when raw_path ends
+        # in as many real slashes as path does; an encoded one stays a 404.
+        raw_path = scope.get("raw_path")
+        if raw_path is None:
+            return True
+        path = scope["path"]
+        count = len(path) - len(path.rstrip("/"))
+        return raw_path.endswith(b"/" * count)
 
     def _matches(self, scope: Scope) -> bool:
         # PARTIAL (path matches, method doesn't) counts: that request is
