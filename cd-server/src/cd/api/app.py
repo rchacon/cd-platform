@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from cd.api import db, jsonapi
+from cd.api import db, jsonapi, trailing_slash
 from cd.api.openapi import build_openapi
 from cd.api.problem import problem_response
 from cd.api.routes import bills, members, version
@@ -110,9 +110,17 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     # The client only ever sees the generic detail below -- this is the
     # only place a DB failure, timeout, etc. leaves a trace at all
     # (CloudWatch in production, stderr locally), since nothing upstream logs.
-    logger.exception("Unhandled exception for %s %s", request.method, request.url.path)
+    logger.exception(
+        "Unhandled exception for %s %s",
+        request.method,
+        trailing_slash.logged_path(request),
+    )
     return problem_response(status=500, detail="An unexpected error occurred.")
 
+
+# /members/ answers like /members instead of 307-redirecting to cd-server's
+# own host (see trailing_slash.py).
+trailing_slash.install(app)
 
 app.include_router(version.router)
 app.include_router(members.jsonapi_router)

@@ -14,6 +14,8 @@ from starlette._utils import get_route_path
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
+from cd.api import trailing_slash
+
 logger = logging.getLogger(__name__)
 
 # cd-api's HTTP-layer JSON:API plumbing for the endpoints that speak it
@@ -264,7 +266,9 @@ class JsonApiRoute(APIRoute):
                 # never sees these -- they're caught here first) so a JSON:API
                 # route's 500 is still a JSON:API document, still logged.
                 logger.exception(
-                    "Unhandled exception for %s %s", request.method, request.url.path
+                    "Unhandled exception for %s %s",
+                    request.method,
+                    trailing_slash.logged_path(request),
                 )
                 return error_response(500, "An unexpected error occurred.")
 
