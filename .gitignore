@@ -43,3 +43,6 @@ htmlcov/
 # Claude Code runtime state (not the hooks/settings themselves, which
 # are checked in below)
 .claude/scheduled_tasks.lock
+
+# cd-etl/scripts/measure_bill_text.py output
+cd-etl/scripts/*.csv
