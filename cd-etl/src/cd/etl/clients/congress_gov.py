@@ -112,10 +112,10 @@ class DocumentDownloadError(requests.RequestException):
     Raised for a response that arrived but isn't the document: over the
     size cap, slower than the overall deadline, not XML (e.g. a bot
     challenge page served with 200), or cut off mid-body (the connection
-    dropped, the read timed out, or the body didn't decompress). A RequestException subclass so a
-    caller needs only one ``except requests.RequestException`` to cover
-    every way a download fails, including the requests exceptions it
-    raises as-is:
+    dropped, the read timed out, or the body didn't decompress). A
+    RequestException subclass so a caller needs only one
+    ``except requests.RequestException`` to cover every way a download
+    fails, including the requests exceptions it raises as-is:
 
     - ``HTTPError``: a non-retried 4xx (e.g. 404)
     - ``RetryError``: a 429/5xx still failing after the session's retries
