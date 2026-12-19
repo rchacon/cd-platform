@@ -447,24 +447,23 @@ After opening a PR, kick off a code-review subagent against it right away,
 without waiting to be asked -- except for a draft PR (start once it's marked
 ready for review) or a stacked PR based on another PR's branch (start once
 it's retargeted to `main`). Every finding goes up on the PR, nits included,
-following the inline-comment rule above. The subagent may post them itself:
-unverified findings and false positives are acceptable there, since the
-agent that opened the PR replies to each one. A finding that can't be
-anchored to a diff line goes on the file (`subject_type=file`), or as its
-own top-level PR comment if it isn't about a file. If there are no findings,
-post a single PR comment saying the review found nothing, so a clean review
-can be told apart from one that never ran. Start each comment with
-`**Important:**` or `**Nit:**`. The agent that opened the PR then addresses
-every finding in the same session, without waiting to be asked: one commit
-per fix, a reply on each thread linking the commit (or explaining why a
-finding is wrong or left as-is), threads left unresolved for the repo owner.
-After those fixes it runs a second review round on the new commits and
-handles it the same way. Two rounds is the limit: the repo owner's own
-review is round 3, and anything after that waits to be asked. A self-review
-doesn't loosen the rebase rule: rebasing a PR, stacked or not, always needs
-the repo owner's explicit go-ahead. Posting the findings rather than only
-summarizing them in the session keeps the review visible and traceable from
-the PR itself.
+following the inline-comment rule above, and starts with `**Important:**` or
+`**Nit:**`. The subagent may post them itself: unverified findings and false
+positives are acceptable there, since the agent that opened the PR replies
+to each one. A finding that can't be anchored to a diff line goes on the
+file (`subject_type=file`), or as its own top-level PR comment if it isn't
+about a file. If there are no findings, post a single PR comment saying the
+review found nothing, so a clean review can be told apart from one that
+never ran. The agent that opened the PR then addresses every finding in the
+same session, without waiting to be asked: one commit per fix, a reply on
+each thread linking the commit (or explaining why a finding is wrong or left
+as-is), threads left unresolved for the repo owner. After those fixes it
+runs a second review round on the new commits and handles it the same way.
+Two rounds is the limit: the repo owner's own review is round 3, and
+anything after that waits to be asked. A self-review doesn't loosen the
+rebase rule: rebasing a PR, stacked or not, always needs the repo owner's
+explicit go-ahead. Posting the findings rather than only summarizing them in
+the session keeps the review visible and traceable from the PR itself.
 
 ## Commands
 
