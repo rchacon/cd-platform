@@ -444,7 +444,9 @@ one flat reply thread, making it impossible to reply to (or resolve)
 individual findings separately later.
 
 After opening a PR, kick off a code-review subagent against it right away,
-without waiting to be asked. Every finding goes up on the PR, nits included,
+without waiting to be asked -- except for a draft PR (start once it's marked
+ready for review) or a stacked PR based on another PR's branch (start once
+it's retargeted to `main`). Every finding goes up on the PR, nits included,
 following the inline-comment rule above. The subagent may post them itself:
 unverified findings and false positives are acceptable there, since the
 agent that opened the PR replies to each one. Mark each comment's severity
@@ -454,9 +456,11 @@ one commit per fix, a reply on each thread linking the commit (or explaining
 why a finding is wrong or left as-is), threads left unresolved for the repo
 owner. After those fixes it runs a second review round on the new commits
 and handles it the same way. Two rounds is the limit: the repo owner's own
-review is round 3, and anything after that waits to be asked. Posting the
-findings rather than only summarizing them in the session keeps the review
-visible to the repo owner and traceable from the PR itself.
+review is round 3, and anything after that waits to be asked. A self-review
+doesn't loosen the rebase rule: rebasing a PR, stacked or not, always needs
+the repo owner's explicit go-ahead. Posting the findings rather than only
+summarizing them in the session keeps the review visible to the repo owner
+and traceable from the PR itself.
 
 ## Commands
 
