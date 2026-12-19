@@ -444,15 +444,15 @@ one flat reply thread, making it impossible to reply to (or resolve)
 individual findings separately later.
 
 After opening a PR, kick off a code-review subagent against it right away,
-without waiting to be asked. The agent that opened the PR verifies each
-finding the subagent reports before anything reaches GitHub (drop anything
-it can't confirm), then posts every surviving finding to the PR, nits
-included, following the inline-comment rule above. Mark each comment's
-severity (important / nit) in its first line. The findings are then
-addressed like any other review: one commit per fix, a reply on each thread
-linking the commit, threads left unresolved for the repo owner. Posting the
-findings rather than only summarizing them in the session keeps the review
-visible to the repo owner and traceable from the PR itself.
+without waiting to be asked. Every finding goes up on the PR, nits included,
+following the inline-comment rule above. The subagent may post them itself:
+unverified findings and false positives are acceptable there, since the
+agent that opened the PR replies to each one. Mark each comment's severity
+(important / nit) in its first line. The findings are then addressed like
+any other review: one commit per fix, a reply on each thread linking the
+commit, threads left unresolved for the repo owner. Posting the findings
+rather than only summarizing them in the session keeps the review visible to
+the repo owner and traceable from the PR itself.
 
 ## Commands
 
