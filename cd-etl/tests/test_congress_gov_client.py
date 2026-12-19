@@ -305,3 +305,41 @@ def test_document_download_error_is_a_request_exception():
     import requests
 
     assert issubclass(congress_gov.DocumentDownloadError, requests.RequestException)
+
+
+def test_download_document_wraps_a_connection_dropped_mid_body():
+    # Regression test: reading via raw.read1 bypasses requests' wrapping, so
+    # a server that declares a Content-Length and then closes early raised
+    # urllib3's ProtocolError, which isn't a requests.RequestException and
+    # would escape sync_bill's handler. Real socket, since the behaviour
+    # lives in urllib3.
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    import requests
+
+    class CutOff(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", "100000")
+            self.end_headers()
+            self.wfile.write(XML_BODY)
+            self.wfile.flush()
+            self.close_connection = True
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), CutOff)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(requests.RequestException) as excinfo:
+            congress_gov.download_document(
+                requests.Session(), f"http://127.0.0.1:{server.server_port}/BILLS-119hr1enr.xml",
+            )
+        assert isinstance(excinfo.value, congress_gov.DocumentDownloadError)
+        assert "ProtocolError" in str(excinfo.value)
+    finally:
+        server.shutdown()
+        server.server_close()

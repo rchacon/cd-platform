@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from typing import Any, TypeVar
 
 import requests
+import urllib3
 from pydantic import BaseModel
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -109,8 +110,9 @@ class DocumentDownloadError(requests.RequestException):
     """A text document couldn't be downloaded as usable XML.
 
     Raised for a response that arrived but isn't the document: over the
-    size cap, slower than the overall deadline, or not XML (e.g. a bot
-    challenge page served with 200). A RequestException subclass so a
+    size cap, slower than the overall deadline, not XML (e.g. a bot
+    challenge page served with 200), or cut off mid-body (the connection
+    dropped, the read timed out, or the body didn't decompress). A RequestException subclass so a
     caller needs only one ``except requests.RequestException`` to cover
     every way a download fails, including the requests exceptions it
     raises as-is:
@@ -118,7 +120,6 @@ class DocumentDownloadError(requests.RequestException):
     - ``HTTPError``: a non-retried 4xx (e.g. 404)
     - ``RetryError``: a 429/5xx still failing after the session's retries
     - ``ConnectTimeout`` / ``ReadTimeout`` / ``ConnectionError``: network
-    - ``ChunkedEncodingError``: the connection broke mid-body
     """
 
 
@@ -159,7 +160,16 @@ def download_document(
                 raise DocumentDownloadError(
                     f"{url}: took longer than {DOCUMENT_DEADLINE_SECONDS}s"
                 )
-            block = response.raw.read1(1 << 16, decode_content=True)
+            try:
+                block = response.raw.read1(1 << 16, decode_content=True)
+            except urllib3.exceptions.HTTPError as exc:
+                # Reading raw skips requests' own wrapping, so urllib3's
+                # mid-body errors (ProtocolError for a dropped connection,
+                # ReadTimeoutError, DecodeError, SSLError) would otherwise
+                # escape a caller's `except requests.RequestException`.
+                raise DocumentDownloadError(
+                    f"{url}: body read failed: {type(exc).__name__}: {exc}"
+                ) from exc
             if not block:
                 break
             body.extend(block)
