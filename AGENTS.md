@@ -449,7 +449,11 @@ ready for review) or a stacked PR based on another PR's branch (start once
 it's retargeted to `main`). Every finding goes up on the PR, nits included,
 following the inline-comment rule above. The subagent may post them itself:
 unverified findings and false positives are acceptable there, since the
-agent that opened the PR replies to each one. Mark each comment's severity
+agent that opened the PR replies to each one. A finding that can't be
+anchored to a diff line goes on the file (`subject_type=file`), or as its
+own top-level PR comment if it isn't about a file. If there are no findings,
+post a single PR comment saying the review found nothing, so a clean review
+can be told apart from one that never ran. Mark each comment's severity
 (important / nit) in its first line. The agent that opened the PR then
 addresses every finding in the same session, without waiting to be asked:
 one commit per fix, a reply on each thread linking the commit (or explaining
