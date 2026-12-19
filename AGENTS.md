@@ -463,8 +463,8 @@ handles it the same way. Two rounds is the limit: the repo owner's own
 review is round 3, and anything after that waits to be asked. A self-review
 doesn't loosen the rebase rule: rebasing a PR, stacked or not, always needs
 the repo owner's explicit go-ahead. Posting the findings rather than only
-summarizing them in the session keeps the review visible to the repo owner
-and traceable from the PR itself.
+summarizing them in the session keeps the review visible and traceable from
+the PR itself.
 
 ## Commands
 
