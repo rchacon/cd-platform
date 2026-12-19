@@ -459,11 +459,12 @@ same session, without waiting to be asked: one commit per fix, a reply on
 each thread linking the commit (or explaining why a finding is wrong or left
 as-is), threads left unresolved for the repo owner. After those fixes it
 runs a second review round on the new commits and handles it the same way.
-Two rounds is the limit: the repo owner's own review is round 3, and
-anything after that waits to be asked. A self-review doesn't loosen the
-rebase rule: rebasing a PR, stacked or not, always needs the repo owner's
-explicit go-ahead. Posting the findings rather than only summarizing them in
-the session keeps the review visible and traceable from the PR itself.
+Two automated rounds is the limit: the repo owner's own review is round 3,
+and addressing it (or anything later) waits to be asked. A self-review
+doesn't loosen the rebase rule: rebasing a PR, stacked or not, always needs
+the repo owner's explicit go-ahead. Posting the findings rather than only
+summarizing them in the session keeps the review visible and traceable from
+the PR itself.
 
 ## Commands
 
