@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -216,3 +217,83 @@ class AmendmentDetail(_CamelModel):
 
 class AmendmentResponse(_CamelModel):
     amendment: AmendmentDetail
+
+
+# GPO document file names encode the version: BILLS-<congress><type>
+# <number><code>.<ext>, e.g. BILLS-119hr1enr.xml or BILLS-119hres5eh.htm
+# (USLM copies add a "_uslm" suffix). Public-law URLs (PLAW-119publ21...)
+# don't match, which is fine -- see BillTextResponse.stored_version.
+_GPO_BILL_FILE = re.compile(r"/BILLS-\d+[a-z]+\d+([a-z]+)(?:_uslm)?\.[a-z]+$")
+
+
+class BillTextFormat(_CamelModel):
+    type: str
+    url: str
+
+
+class BillTextVersion(_CamelModel):
+    # "Enrolled Bill" always has a null date (cd-platform#202), so this
+    # can't be required.
+    date: datetime | None = None
+    type: str | None = None
+    formats: list[BillTextFormat] = []
+
+    def format_url(self, format_type: str) -> str | None:
+        return next((f.url for f in self.formats if f.type == format_type), None)
+
+    @property
+    def html_url(self) -> str | None:
+        return self.format_url("Formatted Text")
+
+    @property
+    def pdf_url(self) -> str | None:
+        return self.format_url("PDF")
+
+    @property
+    def xml_url(self) -> str | None:
+        # Formatted XML only, never USLM: with stored_version's rule every
+        # measured bill gets Formatted XML, so the chunker (#131) only
+        # ever has to parse one schema.
+        return self.format_url("Formatted XML")
+
+    @property
+    def version_code(self) -> str | None:
+        # GPO's short code for this version (ih, eh, eas, enr, ...), read
+        # off the first format URL that follows the BILLS- naming scheme.
+        # Short and fixed, unlike `type`'s free-text names -- it's what
+        # bill_texts.version_code stores.
+        for f in self.formats:
+            match = _GPO_BILL_FILE.search(f.url)
+            if match:
+                return match.group(1)
+        return None
+
+
+class BillTextResponse(_CamelModel):
+    # GET /bill/{congress}/{type}/{number}/text. Paginated like every list
+    # endpoint (default 20 per page); a bill rarely has more than ~8
+    # versions, but fetch it with limit=250 so stored_version() always
+    # sees every one rather than silently missing the newest on page 2.
+    text_versions: list[BillTextVersion] = []
+
+    def stored_version(self) -> BillTextVersion | None:
+        """The one version whose text gets stored in bill_texts, or None.
+
+        Neither list order nor dates work on their own (cd-platform#202):
+        the API lists "Enrolled Bill" first with a null date, and "Public
+        Law" -- the only version dated after it -- last, with USLM as its
+        only XML. A public law's text is the enrolled bill's, so the
+        Enrolled Bill stands in for it; otherwise it's the newest dated
+        version. A version without Formatted XML (2 of 402 measured
+        bills only have HTML/PDF) means there's nothing to store, not
+        that an older version should be stored instead.
+        """
+        enrolled = next((v for v in self.text_versions if v.type == "Enrolled Bill"), None)
+        if enrolled is not None:
+            chosen = enrolled
+        else:
+            dated = [v for v in self.text_versions if v.date is not None]
+            if not dated:
+                return None
+            chosen = max(dated, key=lambda v: v.date)
+        return chosen if chosen.xml_url and chosen.version_code else None

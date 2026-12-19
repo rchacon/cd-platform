@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Iterator
 from typing import Any, TypeVar
 
@@ -81,3 +82,72 @@ def paginate(
         if len(items) < page_limit:
             return
         offset += page_limit
+
+
+# Measured max is 9.4 MB of XML (119-s-1071, cd-platform#202); the cap
+# leaves ~3x headroom while keeping one pathological document from
+# ballooning a task's memory. sync_bill runs on house_votes_etl's
+# on-demand path too, so a slow host can't be allowed to hang it either.
+MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
+DOCUMENT_TIMEOUT = (10, 60)  # connect, read -- per socket read, not total
+# ...so a host trickling bytes could still run long; this caps the whole
+# download. Measured downloads took at most 0.45 s.
+DOCUMENT_DEADLINE_SECONDS = 120
+
+# congress.gov's document host sits behind bot protection that's likelier
+# to block python-requests' default UA. Same identifying UA senate_gov.py
+# and the PR 0 measurement script send.
+DOCUMENT_HEADERS = {
+    "User-Agent": "cd-platform-etl (+https://github.com/rchacon/cd-platform)",
+}
+
+
+class DocumentDownloadError(Exception):
+    """A text document couldn't be downloaded as usable XML.
+
+    Raised for a response that arrived but isn't the document: over the
+    size cap, slower than the overall deadline, or an HTML page (a bot
+    challenge served with 200) instead of XML. Network/HTTP failures still surface as requests exceptions.
+    """
+
+
+def download_document(
+    session: requests.Session, url: str, max_bytes: int = MAX_DOCUMENT_BYTES,
+) -> bytes:
+    """Download one text document (e.g. a version's Formatted XML) as raw bytes.
+
+    These live on www.congress.gov, not api.congress.gov, and don't count
+    against the API key's hourly limit -- so the key is deliberately NOT
+    sent: it has no business going to another host. Streams the body so
+    the size cap is enforced as bytes arrive, not after an unbounded
+    read. Returns the bytes exactly as served, since bill_texts.text_sha256
+    is a hash of them.
+    """
+    with session.get(
+        url, headers=DOCUMENT_HEADERS, timeout=DOCUMENT_TIMEOUT, stream=True,
+    ) as response:
+        response.raise_for_status()
+
+        content_type = response.headers.get("Content-Type", "")
+        if "html" in content_type.lower():
+            raise DocumentDownloadError(f"{url}: got {content_type} instead of XML")
+
+        declared = response.headers.get("Content-Length")
+        if declared and declared.isdigit() and int(declared) > max_bytes:
+            raise DocumentDownloadError(f"{url}: {declared} bytes exceeds the {max_bytes}-byte cap")
+
+        body = bytearray()
+        deadline = time.monotonic() + DOCUMENT_DEADLINE_SECONDS
+        for block in response.iter_content(chunk_size=1 << 16):
+            body.extend(block)
+            if len(body) > max_bytes:
+                raise DocumentDownloadError(f"{url}: exceeds the {max_bytes}-byte cap")
+            if time.monotonic() > deadline:
+                raise DocumentDownloadError(
+                    f"{url}: took longer than {DOCUMENT_DEADLINE_SECONDS}s"
+                )
+
+    # A bot-challenge page can also arrive labelled as XML or octet-stream.
+    if body.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html")):
+        raise DocumentDownloadError(f"{url}: got an HTML page instead of XML")
+    return bytes(body)

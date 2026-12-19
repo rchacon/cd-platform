@@ -121,3 +121,107 @@ def test_paginate_stops_on_empty_page():
 
     assert results == []
     assert len(session.calls) == 1
+
+
+# --- download_document -------------------------------------------------------
+
+XML_BODY = b'<?xml version="1.0"?>\n<bill><section>Sec. 1.</section></bill>\n'
+DOC_URL = "https://www.congress.gov/119/bills/hr1/BILLS-119hr1enr.xml"
+
+
+class _FakeStreamResponse:
+    def __init__(self, body, headers=None, status_error=None):
+        self._body = body
+        self.headers = {"Content-Type": "application/xml", **(headers or {})}
+        self._status_error = status_error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def raise_for_status(self):
+        if self._status_error:
+            raise self._status_error
+
+    def iter_content(self, chunk_size):
+        for i in range(0, len(self._body), chunk_size):
+            yield self._body[i:i + chunk_size]
+
+
+class _FakeStreamSession:
+    def __init__(self, response):
+        self._response = response
+        self.calls = []
+
+    def get(self, url, headers=None, timeout=None, stream=False, params=None):
+        self.calls.append({"url": url, "headers": headers, "timeout": timeout, "stream": stream})
+        return self._response
+
+
+def test_download_document_returns_the_exact_bytes():
+    session = _FakeStreamSession(_FakeStreamResponse(XML_BODY))
+
+    assert congress_gov.download_document(session, DOC_URL) == XML_BODY
+
+
+def test_download_document_streams_with_a_timeout_and_never_sends_the_api_key():
+    # The document host isn't api.congress.gov; the key must not leak to it.
+    session = _FakeStreamSession(_FakeStreamResponse(XML_BODY))
+
+    congress_gov.download_document(session, DOC_URL)
+
+    call = session.calls[0]
+    assert call["stream"] is True
+    assert call["timeout"] == congress_gov.DOCUMENT_TIMEOUT
+    assert "X-Api-Key" not in call["headers"]
+    assert call["headers"]["User-Agent"].startswith("cd-platform-etl")
+
+
+def test_download_document_rejects_a_declared_oversize_body_before_reading():
+    response = _FakeStreamResponse(XML_BODY, headers={"Content-Length": "1000"})
+
+    with pytest.raises(congress_gov.DocumentDownloadError, match="cap"):
+        congress_gov.download_document(_FakeStreamSession(response), DOC_URL, max_bytes=999)
+
+
+def test_download_document_enforces_the_cap_while_streaming():
+    # No Content-Length (chunked transfer), so only the running count catches it.
+    response = _FakeStreamResponse(b"x" * (200 * 1024))
+
+    with pytest.raises(congress_gov.DocumentDownloadError, match="cap"):
+        congress_gov.download_document(_FakeStreamSession(response), DOC_URL, max_bytes=100 * 1024)
+
+
+@pytest.mark.parametrize(
+    "body, content_type",
+    [
+        (b"<html><body>Checking your browser</body></html>", "text/html; charset=utf-8"),
+        (b"  <!DOCTYPE html><html></html>", "application/xml"),
+        (b"<HTML><body>challenge</body></HTML>", "application/octet-stream"),
+    ],
+)
+def test_download_document_rejects_html_pages(body, content_type):
+    response = _FakeStreamResponse(body, headers={"Content-Type": content_type})
+
+    with pytest.raises(congress_gov.DocumentDownloadError, match="HTML|html"):
+        congress_gov.download_document(_FakeStreamSession(response), DOC_URL)
+
+
+def test_download_document_enforces_the_overall_deadline(monkeypatch):
+    ticks = iter([0.0, 0.0, congress_gov.DOCUMENT_DEADLINE_SECONDS + 1])
+    monkeypatch.setattr(congress_gov.time, "monotonic", lambda: next(ticks))
+    response = _FakeStreamResponse(b"x" * (3 * 65536))
+
+    with pytest.raises(congress_gov.DocumentDownloadError, match="longer than"):
+        congress_gov.download_document(_FakeStreamSession(response), DOC_URL)
+
+
+def test_download_document_propagates_http_errors():
+    import requests
+
+    response = _FakeStreamResponse(b"", status_error=requests.HTTPError("404 Not Found"))
+
+    with pytest.raises(requests.HTTPError):
+        congress_gov.download_document(_FakeStreamSession(response), DOC_URL)
