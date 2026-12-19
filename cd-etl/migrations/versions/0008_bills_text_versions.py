@@ -21,9 +21,10 @@ kept crs_summary on bills itself: nothing in scope queries individual
 versions relationally, the list is small, and it's always read whole. NULL
 means "never synced" -- distinct from '[]', which /text can legitimately
 return for a bill with no published text yet. The CHECK only pins the
-top-level shape (an array), since Postgres can't usefully validate the
-objects inside it -- the same limit party_history (0001) already lives with;
-the ETL's Pydantic model is what validates entries.
+top-level shape (an array). Validating each entry's fields is left to the
+ETL's Pydantic model rather than a jsonb_path CHECK, the same split
+party_history (0001) already uses -- it doesn't validate its entries in the
+database either.
 
 text_sha256 (TEXT, nullable) is the SHA-256 of the stored version's document
 bytes, lowercase hex. sync_bill uses it to skip a redundant S3 write when a
