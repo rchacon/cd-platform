@@ -275,3 +275,11 @@ def test_download_document_deadline_stops_a_real_trickling_server(monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_document_download_error_is_a_request_exception():
+    # One `except requests.RequestException` in sync_bill covers every
+    # download failure, ours and requests' own.
+    import requests
+
+    assert issubclass(congress_gov.DocumentDownloadError, requests.RequestException)

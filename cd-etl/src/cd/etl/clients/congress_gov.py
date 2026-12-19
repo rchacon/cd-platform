@@ -105,12 +105,20 @@ DOCUMENT_HEADERS = {
 }
 
 
-class DocumentDownloadError(Exception):
+class DocumentDownloadError(requests.RequestException):
     """A text document couldn't be downloaded as usable XML.
 
     Raised for a response that arrived but isn't the document: over the
-    size cap, slower than the overall deadline, or an HTML page (a bot
-    challenge served with 200) instead of XML. Network/HTTP failures still surface as requests exceptions.
+    size cap, slower than the overall deadline, or not XML (e.g. a bot
+    challenge page served with 200). A RequestException subclass so a
+    caller needs only one ``except requests.RequestException`` to cover
+    every way a download fails, including the requests exceptions it
+    raises as-is:
+
+    - ``HTTPError``: a non-retried 4xx (e.g. 404)
+    - ``RetryError``: a 429/5xx still failing after the session's retries
+    - ``ConnectTimeout`` / ``ReadTimeout`` / ``ConnectionError``: network
+    - ``ChunkedEncodingError``: the connection broke mid-body
     """
 
 
