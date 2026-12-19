@@ -166,7 +166,13 @@ def download_document(
             if len(body) > max_bytes:
                 raise DocumentDownloadError(f"{url}: exceeds the {max_bytes}-byte cap")
 
-    # A bot-challenge page can also arrive labelled as XML or octet-stream.
-    if body.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html")):
-        raise DocumentDownloadError(f"{url}: got an HTML page instead of XML")
+    # A bot-challenge page can also arrive labelled as XML or octet-stream,
+    # so check the bytes themselves: an allowlist (must open with an XML
+    # declaration, as every GPO Formatted XML file does) rather than a
+    # blocklist of HTML openings, which a BOM, a leading comment or an
+    # XHTML <?xml?> prolog would slip past. The <html check catches that
+    # last case.
+    head = body[:1024].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    if not head.startswith(b"<?xml") or b"<html" in head:
+        raise DocumentDownloadError(f"{url}: not an XML document (got {bytes(head[:40])!r})")
     return bytes(body)

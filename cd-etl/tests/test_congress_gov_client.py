@@ -206,13 +206,35 @@ def test_download_document_enforces_the_cap_while_streaming():
         (b"<html><body>Checking your browser</body></html>", "text/html; charset=utf-8"),
         (b"  <!DOCTYPE html><html></html>", "application/xml"),
         (b"<HTML><body>challenge</body></HTML>", "application/octet-stream"),
+        # Slipped past the old blocklist:
+        (b"\xef\xbb\xbf<!DOCTYPE html><html></html>", "application/xml"),
+        (b"<!-- cdn --><html><body>challenge</body></html>", "application/xml"),
+        (b'<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"></html>', "application/xml"),
+        (b"", "application/xml"),
     ],
 )
-def test_download_document_rejects_html_pages(body, content_type):
+def test_download_document_rejects_non_xml_bodies(body, content_type):
     response = _FakeStreamResponse(body, headers={"Content-Type": content_type})
 
-    with pytest.raises(congress_gov.DocumentDownloadError, match="HTML|html"):
+    with pytest.raises(congress_gov.DocumentDownloadError, match="instead of XML|not an XML"):
         congress_gov.download_document(_FakeStreamSession(response), DOC_URL)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        XML_BODY,
+        b"\xef\xbb\xbf" + XML_BODY,
+        b"\r\n" + XML_BODY,
+        # A real GPO Formatted XML opening (stylesheet PI + DOCTYPE).
+        b'<?xml version="1.0"?>\n<?xml-stylesheet type="text/xsl" href="billres.xsl"?>\n'
+        b'<!DOCTYPE bill PUBLIC "-//US Congress//DTDs/bill.dtd//EN" "bill.dtd">\n<bill></bill>',
+    ],
+)
+def test_download_document_accepts_xml_documents(body):
+    response = _FakeStreamResponse(body)
+
+    assert congress_gov.download_document(_FakeStreamSession(response), DOC_URL) == body
 
 
 def test_download_document_enforces_the_overall_deadline(monkeypatch):
