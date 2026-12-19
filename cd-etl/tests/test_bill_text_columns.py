@@ -89,7 +89,7 @@ def test_text_sha256_accepts_lowercase_hex(pg_conn, bill_number):
     assert _get(pg_conn, bill_number)[1] == sha
 
 
-@pytest.mark.parametrize("value", ["A" * 64, "a" * 63, "a" * 65, "g" * 64, ""])
+@pytest.mark.parametrize("value", ["A" * 64, "a" * 63, "a" * 65, "g" * 64, "", "a" * 64 + "\n"])
 def test_text_sha256_rejects_malformed_hashes(pg_conn, bill_number, value):
     with pytest.raises(psycopg2.errors.CheckViolation):
         _set(pg_conn, bill_number, "text_sha256", value)
