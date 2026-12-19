@@ -91,7 +91,10 @@ def paginate(
 MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 DOCUMENT_TIMEOUT = (10, 60)  # connect, read -- per socket read, not total
 # ...so a host trickling bytes could still run long; this caps the whole
-# download. Measured downloads took at most 0.45 s.
+# download, counted from before the request (so it also covers the
+# response headers and any retries). Checked after every socket read, so
+# the worst case is this plus one read timeout. Measured downloads took
+# at most 0.45 s.
 DOCUMENT_DEADLINE_SECONDS = 120
 
 # congress.gov's document host sits behind bot protection that's likelier
@@ -123,6 +126,7 @@ def download_document(
     read. Returns the bytes exactly as served, since bill_texts.text_sha256
     is a hash of them.
     """
+    deadline = time.monotonic() + DOCUMENT_DEADLINE_SECONDS
     with session.get(
         url, headers=DOCUMENT_HEADERS, timeout=DOCUMENT_TIMEOUT, stream=True,
     ) as response:
@@ -136,16 +140,23 @@ def download_document(
         if declared and declared.isdigit() and int(declared) > max_bytes:
             raise DocumentDownloadError(f"{url}: {declared} bytes exceeds the {max_bytes}-byte cap")
 
+        # read1, not iter_content: iter_content(n) keeps reading until it
+        # has a full n-byte block, so a host trickling bytes never hands
+        # back control and the deadline check never runs. read1 returns
+        # whatever one socket read produced (decompressed, like
+        # iter_content), so the check runs after every read.
         body = bytearray()
-        deadline = time.monotonic() + DOCUMENT_DEADLINE_SECONDS
-        for block in response.iter_content(chunk_size=1 << 16):
-            body.extend(block)
-            if len(body) > max_bytes:
-                raise DocumentDownloadError(f"{url}: exceeds the {max_bytes}-byte cap")
+        while True:
             if time.monotonic() > deadline:
                 raise DocumentDownloadError(
                     f"{url}: took longer than {DOCUMENT_DEADLINE_SECONDS}s"
                 )
+            block = response.raw.read1(1 << 16, decode_content=True)
+            if not block:
+                break
+            body.extend(block)
+            if len(body) > max_bytes:
+                raise DocumentDownloadError(f"{url}: exceeds the {max_bytes}-byte cap")
 
     # A bot-challenge page can also arrive labelled as XML or octet-stream.
     if body.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html")):

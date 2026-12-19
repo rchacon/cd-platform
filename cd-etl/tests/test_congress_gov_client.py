@@ -129,9 +129,18 @@ XML_BODY = b'<?xml version="1.0"?>\n<bill><section>Sec. 1.</section></bill>\n'
 DOC_URL = "https://www.congress.gov/119/bills/hr1/BILLS-119hr1enr.xml"
 
 
+class _FakeRaw:
+    # urllib3.HTTPResponse.read1: whatever one read produced, b"" at EOF.
+    def __init__(self, body, block):
+        self._blocks = [body[i:i + block] for i in range(0, len(body), block)]
+
+    def read1(self, amt=None, decode_content=None):
+        return self._blocks.pop(0) if self._blocks else b""
+
+
 class _FakeStreamResponse:
-    def __init__(self, body, headers=None, status_error=None):
-        self._body = body
+    def __init__(self, body, headers=None, status_error=None, block=65536):
+        self.raw = _FakeRaw(body, block)
         self.headers = {"Content-Type": "application/xml", **(headers or {})}
         self._status_error = status_error
 
@@ -145,9 +154,6 @@ class _FakeStreamResponse:
         if self._status_error:
             raise self._status_error
 
-    def iter_content(self, chunk_size):
-        for i in range(0, len(self._body), chunk_size):
-            yield self._body[i:i + chunk_size]
 
 
 class _FakeStreamSession:
@@ -210,6 +216,7 @@ def test_download_document_rejects_html_pages(body, content_type):
 
 
 def test_download_document_enforces_the_overall_deadline(monkeypatch):
+    # deadline set, first read checked at t=0, second read checked past it.
     ticks = iter([0.0, 0.0, congress_gov.DOCUMENT_DEADLINE_SECONDS + 1])
     monkeypatch.setattr(congress_gov.time, "monotonic", lambda: next(ticks))
     response = _FakeStreamResponse(b"x" * (3 * 65536))
@@ -225,3 +232,46 @@ def test_download_document_propagates_http_errors():
 
     with pytest.raises(requests.HTTPError):
         congress_gov.download_document(_FakeStreamSession(response), DOC_URL)
+
+
+def test_download_document_deadline_stops_a_real_trickling_server(monkeypatch):
+    # Regression test: with iter_content(64 KiB), a server sending one byte
+    # every 50 ms never completed a block, so the deadline check never ran
+    # and the download lasted as long as the server kept trickling (each
+    # byte resets the per-read timeout). A real socket, not a fake, since
+    # the bug lived in requests/urllib3's read semantics.
+    import threading
+    import time as real_time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    import requests
+
+    class Trickle(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml")
+            self.end_headers()
+            try:
+                for _ in range(200):  # ~10 s if nothing stops it
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    real_time.sleep(0.05)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Trickle)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(congress_gov, "DOCUMENT_DEADLINE_SECONDS", 0.5)
+    try:
+        started = real_time.monotonic()
+        with pytest.raises(congress_gov.DocumentDownloadError, match="longer than"):
+            congress_gov.download_document(
+                requests.Session(), f"http://127.0.0.1:{server.server_port}/BILLS-119hr1enr.xml",
+            )
+        assert real_time.monotonic() - started < 3
+    finally:
+        server.shutdown()
+        server.server_close()
