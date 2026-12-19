@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -225,6 +227,8 @@ class AmendmentResponse(_CamelModel):
 # don't match, which is fine -- see BillTextResponse.stored_version.
 _GPO_BILL_FILE = re.compile(r"/BILLS-\d+[a-z]+\d+([a-z]+)(?:_uslm)?\.[a-z]+$")
 
+logger = logging.getLogger(__name__)
+
 
 class BillTextFormat(_CamelModel):
     type: str
@@ -259,11 +263,15 @@ class BillTextVersion(_CamelModel):
     @property
     def version_code(self) -> str | None:
         # GPO's short code for this version (ih, eh, eas, enr, ...), read
-        # off the first format URL that follows the BILLS- naming scheme.
-        # Short and fixed, unlike `type`'s free-text names -- it's what
-        # bill_texts.version_code stores.
-        for f in self.formats:
-            match = _GPO_BILL_FILE.search(f.url)
+        # off a format URL's file name. Short and fixed, unlike `type`'s
+        # free-text names -- it's what bill_texts.version_code stores.
+        # The Formatted XML URL is tried first, since that's the document
+        # actually stored; the others cover versions without one. Matched
+        # against the URL's path, so a query string or fragment can't
+        # hide it.
+        urls = [self.xml_url] + [f.url for f in self.formats]
+        for url in filter(None, urls):
+            match = _GPO_BILL_FILE.search(urlsplit(url).path)
             if match:
                 return match.group(1)
         return None
@@ -296,4 +304,16 @@ class BillTextResponse(_CamelModel):
             if not dated:
                 return None
             chosen = max(dated, key=lambda v: v.date)
-        return chosen if chosen.xml_url and chosen.version_code else None
+        if not chosen.xml_url:
+            return None
+        if not chosen.version_code:
+            # There IS text to store, but its file name no longer matches
+            # GPO's BILLS- scheme. Returning None keeps sync_bill safe, but
+            # if congress.gov renamed its files this would hit every bill,
+            # so say so rather than quietly storing nothing.
+            logger.warning(
+                "Can't parse a GPO version code from %s; not storing its text",
+                chosen.xml_url,
+            )
+            return None
+        return chosen

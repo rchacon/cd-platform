@@ -69,6 +69,8 @@ def test_format_urls_pick_formatted_xml_never_uslm():
         ("https://www.congress.gov/119/bills/sjres14/BILLS-119sjres14is.pdf", "is"),
         ("https://www.congress.gov/119/bills/hr1/BILLS-119hr1enr_uslm.xml", "enr"),
         ("https://www.congress.gov/119/plaws/publ21/PLAW-119publ21.htm", None),
+        ("https://www.congress.gov/119/bills/hr1/BILLS-119hr1enr.xml?download=1", "enr"),
+        ("https://www.congress.gov/119/bills/hr1/BILLS-119hr1enr.xml#top", "enr"),
     ],
 )
 def test_version_code_is_read_from_the_gpo_file_name(url, code):
@@ -118,3 +120,29 @@ def test_stored_version_is_none_when_the_chosen_version_has_no_formatted_xml():
 )
 def test_stored_version_is_none_with_nothing_to_choose(payload):
     assert BillTextResponse.model_validate(payload).stored_version() is None
+
+
+def test_version_code_comes_from_the_stored_xml_url_first():
+    # If the formats ever disagreed, the code must describe the document
+    # actually stored (the Formatted XML), not whichever URL is listed first.
+    version = BillTextVersion(formats=[
+        {"type": "Formatted Text", "url": f"{BASE}rh.htm"},
+        {"type": "Formatted XML", "url": f"{BASE}eh.xml"},
+    ])
+
+    assert version.version_code == "eh"
+
+
+def test_stored_version_warns_when_xml_exists_but_no_code_parses(caplog):
+    payload = {
+        "textVersions": [{
+            "date": "2025-06-01T04:00:00Z",
+            "type": "Engrossed in House",
+            "formats": [{"type": "Formatted XML", "url": "https://www.congress.gov/119/bills/hr1/renamed.xml"}],
+        }],
+    }
+
+    with caplog.at_level("WARNING"):
+        assert BillTextResponse.model_validate(payload).stored_version() is None
+
+    assert "renamed.xml" in caplog.text
