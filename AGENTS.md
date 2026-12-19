@@ -448,11 +448,15 @@ without waiting to be asked. Every finding goes up on the PR, nits included,
 following the inline-comment rule above. The subagent may post them itself:
 unverified findings and false positives are acceptable there, since the
 agent that opened the PR replies to each one. Mark each comment's severity
-(important / nit) in its first line. The findings are then addressed like
-any other review: one commit per fix, a reply on each thread linking the
-commit, threads left unresolved for the repo owner. Posting the findings
-rather than only summarizing them in the session keeps the review visible to
-the repo owner and traceable from the PR itself.
+(important / nit) in its first line. The agent that opened the PR then
+addresses every finding in the same session, without waiting to be asked:
+one commit per fix, a reply on each thread linking the commit (or explaining
+why a finding is wrong or left as-is), threads left unresolved for the repo
+owner. After those fixes it runs a second review round on the new commits
+and handles it the same way. Two rounds is the limit: the repo owner's own
+review is round 3, and anything after that waits to be asked. Posting the
+findings rather than only summarizing them in the session keeps the review
+visible to the repo owner and traceable from the PR itself.
 
 ## Commands
 
