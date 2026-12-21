@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import logging
+import re
 from datetime import date, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -216,3 +219,107 @@ class AmendmentDetail(_CamelModel):
 
 class AmendmentResponse(_CamelModel):
     amendment: AmendmentDetail
+
+
+# GPO document file names encode the version: BILLS-<congress><type>
+# <number><code>.<ext>, e.g. BILLS-119hr1enr.xml or BILLS-119hres5eh.htm
+# (USLM copies add a "_uslm" suffix). A stage that repeats is numbered:
+# BILLS-119hr6644eas2.xml is the Senate's second amendment, code "eas2".
+# Public-law URLs (PLAW-119publ21...) don't match, which is fine -- see
+# BillTextResponse.stored_version.
+_GPO_BILL_FILE = re.compile(r"/BILLS-\d+[a-z]+\d+([a-z]+\d*)(?:_uslm)?\.[a-z]+$")
+
+logger = logging.getLogger(__name__)
+
+
+class BillTextFormat(_CamelModel):
+    type: str
+    url: str
+
+
+class BillTextVersion(_CamelModel):
+    # "Enrolled Bill" always has a null date (cd-platform#202), so this
+    # can't be required.
+    date: datetime | None = None
+    type: str | None = None
+    formats: list[BillTextFormat] = []
+
+    def format_url(self, format_type: str) -> str | None:
+        return next((f.url for f in self.formats if f.type == format_type), None)
+
+    @property
+    def html_url(self) -> str | None:
+        return self.format_url("Formatted Text")
+
+    @property
+    def pdf_url(self) -> str | None:
+        return self.format_url("PDF")
+
+    @property
+    def xml_url(self) -> str | None:
+        # Formatted XML only, never USLM: with stored_version's rule every
+        # measured bill gets Formatted XML, so the chunker (#131) only
+        # ever has to parse one schema.
+        return self.format_url("Formatted XML")
+
+    @property
+    def version_code(self) -> str | None:
+        # GPO's short code for this version (ih, eh, eas, enr, ...), read
+        # off a format URL's file name. Short and fixed, unlike `type`'s
+        # free-text names -- it's what bill_texts.version_code stores.
+        # The Formatted XML URL is tried first, since that's the document
+        # actually stored; the others cover versions without one. Matched
+        # against the URL's path, so a query string or fragment can't
+        # hide it.
+        urls = [self.xml_url] + [f.url for f in self.formats]
+        for url in filter(None, urls):
+            match = _GPO_BILL_FILE.search(urlsplit(url).path)
+            if match:
+                return match.group(1)
+        return None
+
+
+class BillTextResponse(_CamelModel):
+    # GET /bill/{congress}/{type}/{number}/text. Paginated like every list
+    # endpoint (default 20 per page); a bill rarely has more than ~8
+    # versions, but fetch it with limit=250 so stored_version() always
+    # sees every one rather than silently missing the newest on page 2.
+    text_versions: list[BillTextVersion] = []
+
+    def stored_version(self) -> BillTextVersion | None:
+        """The one version whose text gets stored in bill_texts, or None.
+
+        Neither list order nor dates work on their own (cd-platform#202):
+        the API lists "Enrolled Bill" first with a null date, and "Public
+        Law" -- the only version dated after it -- last, with USLM as its
+        only XML. A public law's text is the enrolled bill's, so the
+        Enrolled Bill stands in for it; otherwise it's the newest dated
+        version. A version without Formatted XML (2 of 402 measured
+        bills only have HTML/PDF) means there's nothing to store, not
+        that an older version should be stored instead.
+        """
+        # Matched on GPO's version code (enr = Enrolled Bill), not the
+        # API's display label: if that label were ever reworded, a type
+        # match would quietly fall through to Public Law -- no Formatted
+        # XML -- and store nothing for every enacted bill.
+        enrolled = next((v for v in self.text_versions if v.version_code == "enr"), None)
+        if enrolled is not None:
+            chosen = enrolled
+        else:
+            dated = [v for v in self.text_versions if v.date is not None]
+            if not dated:
+                return None
+            chosen = max(dated, key=lambda v: v.date)
+        if not chosen.xml_url:
+            return None
+        if not chosen.version_code:
+            # There IS text to store, but its file name no longer matches
+            # GPO's BILLS- scheme. Returning None keeps sync_bill safe, but
+            # if congress.gov renamed its files this would hit every bill,
+            # so say so rather than quietly storing nothing.
+            logger.warning(
+                "Can't parse a GPO version code from %s; not storing its text",
+                chosen.xml_url,
+            )
+            return None
+        return chosen
