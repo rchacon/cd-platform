@@ -88,6 +88,19 @@ def test_stored_version_prefers_enrolled_over_newer_dated_versions():
     assert stored.version_code == "enr"
 
 
+def test_stored_version_finds_enrolled_by_gpo_code_not_label():
+    # A reworded label must not hide the enrolled bill: falling back to
+    # Public Law (USLM only) would store nothing for an enacted bill.
+    versions = [dict(v) for v in HR1_PAYLOAD["textVersions"]]
+    versions[0]["type"] = "Enrolled"
+
+    stored = BillTextResponse.model_validate({"textVersions": versions}).stored_version()
+
+    assert stored is not None
+    assert stored.version_code == "enr"
+    assert stored.xml_url == f"{BASE}enr.xml"
+
+
 def test_stored_version_without_enrolled_is_the_newest_dated():
     payload = {"textVersions": HR1_PAYLOAD["textVersions"][1:3]}
 

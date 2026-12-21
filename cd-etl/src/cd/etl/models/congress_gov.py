@@ -296,7 +296,11 @@ class BillTextResponse(_CamelModel):
         bills only have HTML/PDF) means there's nothing to store, not
         that an older version should be stored instead.
         """
-        enrolled = next((v for v in self.text_versions if v.type == "Enrolled Bill"), None)
+        # Matched on GPO's version code (enr = Enrolled Bill), not the
+        # API's display label: if that label were ever reworded, a type
+        # match would quietly fall through to Public Law -- no Formatted
+        # XML -- and store nothing for every enacted bill.
+        enrolled = next((v for v in self.text_versions if v.version_code == "enr"), None)
         if enrolled is not None:
             chosen = enrolled
         else:
