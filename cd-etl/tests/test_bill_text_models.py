@@ -68,6 +68,9 @@ def test_format_urls_pick_formatted_xml_never_uslm():
         ("https://www.congress.gov/119/bills/hres5/BILLS-119hres5eh.htm", "eh"),
         ("https://www.congress.gov/119/bills/sjres14/BILLS-119sjres14is.pdf", "is"),
         ("https://www.congress.gov/119/bills/hr1/BILLS-119hr1enr_uslm.xml", "enr"),
+        # A repeated stage is numbered (live: HR 6644's second Senate amendment).
+        ("https://www.congress.gov/119/bills/hr6644/BILLS-119hr6644eas2.xml", "eas2"),
+        ("https://www.congress.gov/119/bills/hr6644/BILLS-119hr6644eas2_uslm.xml", "eas2"),
         ("https://www.congress.gov/119/plaws/publ21/PLAW-119publ21.htm", None),
         ("https://www.congress.gov/119/bills/hr1/BILLS-119hr1enr.xml?download=1", "enr"),
         ("https://www.congress.gov/119/bills/hr1/BILLS-119hr1enr.xml#top", "enr"),
@@ -159,3 +162,28 @@ def test_stored_version_warns_when_xml_exists_but_no_code_parses(caplog):
         assert BillTextResponse.model_validate(payload).stored_version() is None
 
     assert "renamed.xml" in caplog.text
+
+
+def test_stored_version_keeps_a_numbered_stage():
+    # HR 6644's newest version is its second Senate amendment (eas2); a
+    # letters-only code pattern stored nothing for it.
+    base = "https://www.congress.gov/119/bills/hr6644/BILLS-119hr6644"
+    payload = {
+        "textVersions": [
+            {
+                "date": "2026-06-22T04:00:00Z",
+                "type": "Engrossed Amendment Senate",
+                "formats": [{"type": "Formatted XML", "url": f"{base}eas2.xml"}],
+            },
+            {
+                "date": "2026-03-10T04:00:00Z",
+                "type": "Engrossed in House",
+                "formats": [{"type": "Formatted XML", "url": f"{base}eh.xml"}],
+            },
+        ],
+    }
+
+    stored = BillTextResponse.model_validate(payload).stored_version()
+
+    assert stored is not None
+    assert stored.version_code == "eas2"

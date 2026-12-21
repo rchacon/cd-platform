@@ -223,9 +223,11 @@ class AmendmentResponse(_CamelModel):
 
 # GPO document file names encode the version: BILLS-<congress><type>
 # <number><code>.<ext>, e.g. BILLS-119hr1enr.xml or BILLS-119hres5eh.htm
-# (USLM copies add a "_uslm" suffix). Public-law URLs (PLAW-119publ21...)
-# don't match, which is fine -- see BillTextResponse.stored_version.
-_GPO_BILL_FILE = re.compile(r"/BILLS-\d+[a-z]+\d+([a-z]+)(?:_uslm)?\.[a-z]+$")
+# (USLM copies add a "_uslm" suffix). A stage that repeats is numbered:
+# BILLS-119hr6644eas2.xml is the Senate's second amendment, code "eas2".
+# Public-law URLs (PLAW-119publ21...) don't match, which is fine -- see
+# BillTextResponse.stored_version.
+_GPO_BILL_FILE = re.compile(r"/BILLS-\d+[a-z]+\d+([a-z]+\d*)(?:_uslm)?\.[a-z]+$")
 
 logger = logging.getLogger(__name__)
 
