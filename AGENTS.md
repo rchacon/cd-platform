@@ -443,6 +443,29 @@ separate inline review comment (anchored to the specific file/line via
 one flat reply thread, making it impossible to reply to (or resolve)
 individual findings separately later.
 
+After opening a PR, kick off a code-review subagent against it right away,
+without waiting to be asked -- except for a draft PR (start once it's marked
+ready for review) or a stacked PR based on another PR's branch (start once
+it's retargeted to `main`). Every finding goes up on the PR, nits included,
+following the inline-comment rule above, and starts with `**Important:**` or
+`**Nit:**`. The subagent may post them itself: unverified findings and false
+positives are acceptable there, since the agent that opened the PR replies
+to each one. A finding that can't be anchored to a diff line goes on the
+file (`subject_type=file`), or as its own top-level PR comment if it isn't
+about a file. If there are no findings, post a single PR comment saying the
+review found nothing, so a clean review can be told apart from one that
+never ran. The agent that opened the PR then addresses every finding in the
+same session, without waiting to be asked: one commit per fix, pushed, and a
+reply on each thread linking the commit (or explaining why a finding is
+wrong or left as-is), threads left unresolved for the repo owner. After
+those fixes it runs a second review round on the new commits and handles it
+the same way. Two automated rounds is the limit: the repo owner's own review
+is round 3, and addressing it (or anything later) waits to be asked.
+Rebasing a PR, stacked or not, always needs the repo owner's explicit
+go-ahead -- a self-review doesn't change that. Posting the findings rather
+than only summarizing them in the session keeps the review visible and
+traceable from the PR itself.
+
 ## Commands
 
 Run from the repo root unless noted otherwise. `cd-server/` (including
